@@ -59,6 +59,7 @@ vtcode update                  # self-update
 | [[Providers]] | All supported LLM providers, custom providers, governance |
 | [[Local-Models]] | Ollama, LM Studio, and llama.cpp local inference |
 | [[Agent-Skills]] | The open Agent Skills format: discover, create, validate |
+| [[Agent-Plugins]] | Portable skill + MCP packages: install, manage, configure |
 | [[MCP-Integration]] | Connect external MCP servers, allowlists, embedded server |
 | [[Full-Automation]] | `--full-auto`, propose/verify, orchestrated harness, evals |
 | [[Planning-Workflow]] | The `/plan` workflow and review gate |
