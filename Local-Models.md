@@ -1,66 +1,96 @@
 # Local Models
 
-VT Code can run models entirely on your machine via three local inference backends, all managed from the TUI.
+VT Code can run models entirely on your machine through **Ollama**, **LM Studio**, or **llama.cpp**. Local inference is marked experimental: tool use, reasoning, and streaming fidelity depend on the model and backend. Remote APIs remain the recommended default for production work; use local models for privacy, offline use, or cost-free experimentation.
 
-> **Status: experimental.** Local inference is less reliable than remote APIs. Remote providers are recommended for production work; use local models for privacy, offline use, or cost-free experimentation.
+## Supported backends
 
-## Backends
+| Backend | Default endpoint | CLI tool | Config provider |
+| --- | --- | --- | --- |
+| Ollama | `http://localhost:11434` | `ollama` | `ollama` |
+| LM Studio | `http://localhost:1234/v1` | `lms` | `lmstudio` |
+| llama.cpp / llama.app | `http://localhost:9931/v1` (auto-detects legacy `8080`) | `llama-server` | `llamacpp` |
 
-| Backend | Start command | Notes |
-| ------- | ------------- | ----- |
-| **Ollama** | `ollama serve` | Best-supported; auto-loads pulled models |
-| **LM Studio** | `lms server start` | OpenAI-compatible `/v1`; select the loaded model in the picker |
-| **llama.cpp** | `llama-server -m model.gguf` | Most automated; auto-starts via `LLAMACPP_MODEL_PATH` |
+Ollama Cloud is a separate hosted provider (`ollama-cloud`).
 
-## Managing Local Servers
+## Current local model catalog
+
+VT Code's curated catalog tracks current model families; legacy entries such as Llama 3.1, Qwen2.5, Gemma 3, Phi 3.1, and Laguna XS.2 are no longer in the curated list, but you can still enter any model ID exposed by your server.
+
+| Model | Ollama | LM Studio | llama.cpp | Context |
+| --- | --- | --- | --- | --- |
+| Qwen4 35B A3B | `qwen4:35b-a3b` | `unsloth/Qwen4-35B-A3B-GGUF` | `qwen4-35b-a3b` | 1M |
+| Qwen3.8 27B | `qwen3.8:27b` | `unsloth/Qwen3.8-27B-GGUF` | `qwen3.8-27b` | 256K |
+| Gemma 4 E4B | `gemma4:e4b` | `unsloth/gemma-4-E4B-it-GGUF` | `gemma-4-e4b` | 128K |
+| Gemma 4 26B A4B | `gemma4:26b` | `unsloth/gemma-4-26B-A4B-it-GGUF` | `gemma-4-26b-a4b` | 256K |
+| GPT-OSS 20B | `gpt-oss:20b` | `unsloth/gpt-oss-20b-GGUF` | `gpt-oss-20b` | 128K |
+| Inkling 2 Mini (default all backends) | `inkling-2-mini:26b-a5b` | `unsloth/Inkling-2-Mini-GGUF` | `inkling-2-mini` | 1M |
+
+Inkling 2 Small is the default Ollama Cloud model.
+
+## Quick start
 
 ```text
-/local                 # interactive local server manager
-/local status          # check server state
-/local start ollama    # start a specific backend
-/local troubleshoot    # guided diagnostics
+/local                  Interactive server manager
+/local guide            Probe backends, explain setup, choose CLI or Desktop
+/local status           Check all local servers
+/local start <provider> Start a server (ollama, lmstudio, llamacpp)
+/local configure <provider>  Show environment configuration
+/local troubleshoot     Guided diagnostics
 ```
 
-## Local vs Remote
+`/local guide` is the interactive entry point. It probes each backend and asks whether to continue in the CLI or in **VT Code Desktop → Settings → Local Models**; both surfaces show the same setup catalog.
 
-| Dimension | Local | Remote API |
-| --------- | ----- | ---------- |
-| Privacy | Data never leaves your machine | Sent to a third party |
-| Cost | Free after hardware | Per-token billing |
-| Latency | Limited by your CPU/GPU | Typically faster |
-| Model quality | Smaller open-weight models | Frontier models |
-| Tool use / reasoning | Works, but less consistent | Most reliable |
-| Reliability | Server/load state must be correct | Generally "just works" |
+Manual steps:
 
-**Recommendation:** use remote APIs by default; switch local for offline access, privacy, or avoiding API costs.
+```bash
+# Ollama
+ollama serve
+ollama pull inkling-2-mini:26b-a5b
 
-## Hardware & Model Sizing
+# LM Studio
+lms server start
+lms load <model>
 
-| Tier | VRAM / RAM | Example models |
-| ---- | ---------- | -------------- |
-| Tiny | 8–16 GB | `gemma-4-e4b` (llama.cpp), `llama-3.1-8b` (LM Studio) |
-| Mid | 16–32 GB | `gpt-oss:20b`, `gemma-3-12b` |
-| High | 32–64 GB | `gemma-4-26b-a4b`, `step-3.5-flash` |
-| Max | 64 GB+ | Multiple / larger MoEs |
+# llama.cpp
+llama-server -m /path/to/model.gguf --jinja
+```
 
-Quantized GGUF models run with far less VRAM — prefer Q4/Q5 quantizations for the best speed/quality trade-off.
+Set enough context for coding work: Ollama defaults to a small context on some systems. Use:
 
-## Getting Reliable Results
+```bash
+export OLLAMA_NUM_CTX=65536
+export OLLAMA_KEEP_ALIVE=10m   # duration or seconds; -1 keeps resident, 0 unloads after reply
+```
 
-Local generation fails most often because **the server is stopped** or **the model isn't loaded**. VT Code detects both *before* generating and prints the exact recovery command (e.g. `ollama pull gpt-oss:20b`).
+When authentication is enabled on the backend:
 
-1. **Start the server** — `/local status` to check, `/local start <provider>` to start.
-2. **Make sure the model is available** — `ollama pull <model>`, `lms load <model>`, or pass the GGUF to `llama-server`.
-3. **Pick a model that actually exists** — the picker shows currently loaded models.
-4. **Use `/local troubleshoot`** for guided diagnostics.
+- LM Studio 0.4.0+: set `LMSTUDIO_API_KEY` to a valid API token.
+- llama.cpp: start with `--api-key <token>` and set `LLAMACPP_API_KEY` to the same value.
 
-## Known Limitations
+## Configuration
 
-- **Ollama** — no parallel tool calls or some `tool_choice` modes; requests fall back gracefully.
-- **LM Studio** — only one model active at a time; some models reject parameters OpenAI accepts (e.g. `parallel_tool_calls`).
-- **llama.cpp** — feature support (reasoning, tools, structured output) varies by build and model.
+```toml
+[agent]
+provider = "ollama"
+default_model = "inkling-2-mini:26b-a5b"
+
+[agent.provider_settings.ollama]
+name = "Ollama"
+base_url = "http://localhost:11434"
+```
+
+Override endpoints with `OLLAMA_BASE_URL` or `LMSTUDIO_BASE_URL` when your server uses another port.
+
+## Backend notes
+
+- **Ollama** uses the native `/api/chat` API and discovers thinking controls through `/api/show`. Parallel tool calls and some `tool_choice` modes are unsupported and fall back gracefully.
+- **LM Studio** uses OpenAI-compatible `/v1/chat/completions` and prefers `/api/v1/models` for discovery with `/v1/models` fallback. Only one model is active at a time in the standard server.
+- **llama.cpp** uses OpenAI-compatible `/v1/chat/completions`, supports authenticated servers and multi-model router mode, auto-detects port `9931`, and preserves legacy `8080`. Start with `--jinja` so the loaded GGUF chat template supports tool calling.
+
+Local generation usually fails because the server is stopped, the model is not loaded, or the context window is too small. VT Code checks readiness before generating and reports the recovery command; see [[FAQ]] for the common cases.
 
 ## Related
 
 - [[Providers]]
 - [[Getting-Started]]
+- [Local models guide](https://github.com/vinhnx/VTCode/blob/main/docs/guides/local-models.md) · [Local servers guide](https://github.com/vinhnx/VTCode/blob/main/docs/providers/local-servers.md)

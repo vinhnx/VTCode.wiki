@@ -1,25 +1,24 @@
 # Full Automation
 
-`--full-auto` lets VT Code run **non-interactively** on explicitly allow-listed tools. It is an execution and permission layer on top of the active primary agent — not a primary agent of its own. Use it only when you fully trust the workspace configuration.
+`--full-auto` and `vtcode exec` let VT Code run non-interactively using an explicitly allow-listed set of tools. Full-auto is an execution and permission layer on top of the active primary agent, not a separate primary agent. Use it only when you trust the workspace configuration and have reviewed the safeguards below.
 
-`--full-auto` is intentionally separate from normal session permissions:
+## How full-auto is gated
 
-- Normal sessions use primary agents plus granular permission rules.
-- Agent specs use `permissions.default` plus `allow`, `ask`, `auto`, and `deny` rule buckets.
-- `--full-auto` uses the explicit `[automation.full_auto]` allow-list as a **hard gate**. Tools outside the list are denied; promptable outcomes inside the list go through automatic permission review instead of asking.
+- `[automation.full_auto].allowed_tools` is a **hard gate**: tools outside the list are denied before execution, and attempts are logged.
+- Promptable outcomes inside the list still pass explicit deny checks and tool/command policy, then go through automatic permission review instead of asking.
+- Workflow-coordination tools (`task_tracker`, `start_planning`, `request_user_input`) stay available in every mode even if omitted from the list.
+- Primary-agent selection still works normally. If no primary agent is explicitly selected or configured, full-auto uses the effective `auto` agent; startup fails fast if no effective `auto` exists.
+- `--dangerously-skip-permissions` auto-approves promptable actions while still respecting explicit denies and policy blocks.
+- **Full access is not full-auto**: `--full-access` disables the sandbox for an interactive session, is never persisted, and cannot be combined with full-auto. See [[Security]].
 
-## Activation Checklist
+`build` and `auto` expose the same write-capable tools and safety gates. The intended difference is confirmation policy; Auto does not bypass command/path policy, verification, budgets, blocked-call fuses, or recovery limits.
 
-1. **Update `vtcode.toml`** — enable the feature, configure the allow-list, keep `require_profile_ack = true`.
-2. **Create the acknowledgement profile** at `automation.full_auto.profile_path` documenting acceptable behavior, escalation procedures, and workspace-specific hazards.
-3. **Review tool policies** — denied tools remain blocked; allow-listed promptable actions use automatic review.
-4. **Launch** — run `vtcode --full-auto`.
-
-## Configuration
+## Configure and launch
 
 ```toml
 [automation.full_auto]
 enabled = true
+max_turns = 100
 require_profile_ack = true
 profile_path = "automation/full_auto_profile.toml"
 allowed_tools = [
@@ -27,66 +26,102 @@ allowed_tools = [
     "write_stdin",
     "apply_patch",
     "code_search",
+    "task_tracker",
+    "start_planning",
+    "request_user_input",
+    "agent",
 ]
-max_turns = 100
 ```
 
-- Include `"*"` only when the workspace is fully isolated.
-- If the acknowledgement profile is missing while required, the CLI aborts before launching.
+Activation checklist:
 
-## Runtime Behavior
+1. Enable `automation.full_auto.enabled` and set an allow-list matching your risk tolerance.
+2. Keep `require_profile_ack = true` and create the file at `profile_path`. The profile is an acknowledgement document: operator name and timestamp, workspace limitations, escalation contacts, and rollback/monitoring steps. The CLI aborts before launching if it is missing while required.
+3. Review tool policies; explicit denies remain enforced.
+4. Launch:
 
-- VT Code displays the active allow-list at session start.
-- Non allow-listed tools are rejected before execution and the attempts are logged.
-- Explicit denies and policy blocks are honored before full-auto review.
+```bash
+vtcode --full-auto
+vtcode exec "refactor the parser module"
+```
 
-## Propose/Verify Sub-agents
+Read-only or informational requests (summarize, explain, compare, explore with no imperative action clause) end the run once answered instead of triggering autonomous continuation.
 
-When `verify_mutations = true`, every proposed change is re-checked by a fresh read-only **verifier sub-agent** that re-reads the affected files and approves or rejects before the change is committed. The verifier runs with no shared context from the proposer, preventing confirmation bias.
+## Exec mode
+
+```bash
+vtcode exec "run the full test suite and fix failures"   # progress and outcome to stderr
+vtcode exec --json "..."                                  # JSONL event stream on stdout
+vtcode exec --dry-run "plan the migration"                # force read-only planning
+vtcode exec "..." --events events.jsonl --last-message-file summary.md
+```
+
+- Progress, summaries, and RPC-style events go to **stderr**; `stdout` stays silent unless `--json` is requested, so pipelines stay clean.
+- Exec enforces the same workspace trust checks as the interactive UI. Grant trust via a previous full-auto run, `VTCODE_TRUST_WORKSPACE=full-auto`, or an interactive TTY prompt; otherwise the run aborts with the options listed (`VTCODE_TRUST_WORKSPACE=deny` refuses explicitly).
+- Exec uses a harness-managed continuation loop. Completion is accepted only when all `task_tracker` steps are completed and every step-level `verify` command has passed. The first non-zero verification stops and schedules a fresh continuation with the failure summary.
+- If no tracker exists yet, exec creates an internal three-step scaffold (`analyze`, `change`, `verify`) persisted under `.vtcode/`.
+- `--dry-run` forces plan/read-only enforcement and stays single-pass.
+
+## Propose/verify sub-agent
 
 ```toml
 [automation.full_auto]
-enabled = true
 verify_mutations = true
 ```
 
-Default `false` because it roughly doubles token cost on mutating calls.
+When enabled, every mutating call spawns a fresh read-only verifier sub-agent that re-reads the affected files and approves or rejects the change before it is committed. It runs without shared proposer context to avoid confirmation bias and roughly doubles token cost on mutating calls. Default: `false`.
 
-## Orchestrated Harness
+## Orchestrated harness
 
-For longer unattended builds, prefer the planner/evaluator harness over a single uninterrupted loop:
+For longer unattended builds, enable the planner/evaluator harness:
 
 ```toml
 [agent.harness]
-orchestration_mode = "plan_build_evaluate"
+orchestration_mode = "plan_build_evaluate"   # default
 max_revision_rounds = 2
+# continuation_policy = "all"    # all | exec_only | off
+# max_budget_usd = 5.0
+# max_tool_wall_clock_secs = 600
+# auto_compaction_threshold_tokens = 50000
 ```
 
-`vtcode exec --full-auto` then writes working artifacts under `.vtcode/tasks/`:
+`vtcode exec --full-auto` writes resumable artifacts under `.vtcode/tasks/`:
 
-- `current_spec.md` — high-level execution spec
-- `current_contract.md` — observable done criteria
-- `current_task.md` — tracker state
-- `current_evaluation.md` — evaluator output
+- `current_spec.md`: high-level execution spec
+- `current_contract.md`: observable done criteria and verification contract
+- `current_task.md`: tracker state
+- `current_evaluation.md`: evaluator output after a completion attempt
 
-Each revision round: **Planner** expands the task → **Build** executes it → **Evaluator** judges the candidate → on rejection a **Replanner** rewrites the spec/contract/tracker from feedback → **Build** runs again. The run writes a blocked-handoff artifact when `max_revision_rounds` is exhausted.
+Each revision round follows a fixed lifecycle: planner expands the task into spec/contract/feature list/tracker (deterministic fallbacks on planner failure); build executes the tracker until it signals completion; evaluator judges the candidate and returns a verdict; on rejection a replanner rewrites artifacts from evaluator feedback and build re-runs. After `max_revision_rounds` replans the run writes a blocked-handoff artifact rather than silently accepting the candidate.
 
-## Regression Testing
+`agent.harness.max_budget_usd` caps estimated API spend (enforced in both interactive and exec runs); `budget_warning_threshold` defaults to `0.75`. `agent.harness.continuation.goal_turns` (default `12`) and `goal_stall_turns` (default `3`) bound `/goal` continuations.
 
-The `vtcode-eval` crate builds regression eval suites that verify the agent still handles previously-passing tasks after model or harness changes:
+## Regression evals
 
 ```bash
 vtcode exec eval --suite my-suite.json --output report.md
+# or
+vtcode eval --suite my-suite.json
 ```
 
-Suites contain tasks with prompts, setup/verify commands, and a category (capability or regression). The runner computes `pass@k` and `pass^k` metrics and outputs a markdown report.
+A suite JSON describes tasks with prompts, setup/verify commands, and category. The runner uses bounded default concurrency of two, verifies outcomes with environment probes such as command exit codes, and reports per-task `pass@k` and `pass^k` metrics in a deterministic markdown report. Known per-attempt cost is aggregated; unknown pricing is reported separately.
 
-## Profile File Recommendations
+## Durable scheduling
 
-Include in the profile file: operator name and timestamp approving unattended execution, workspace-specific limitations (directories that must not be modified), contact/escalation details, and rollback procedures. Keep it under version control for an audit trail.
+```bash
+vtcode schedule create --prompt "review the nightly build" --cron "0 9 * * 1-5"
+vtcode schedule create --reminder "push the release branch" --at "15:00"
+vtcode schedule list
+vtcode schedule delete <id>
+vtcode schedule serve
+vtcode schedule install-service
+```
+
+Scheduling is disabled by default (`[automation.scheduled_tasks] enabled = true`). An installed user service (macOS LaunchAgent, Linux `systemd --user`) keeps durable tasks running when VT Code is not open; Windows service management is not yet supported. `VTCODE_DISABLE_CRON=1` disables every scheduler entry point. Raw `crontab` and `at` commands remain blocked from agent shell execution.
 
 ## Related
 
 - [[Planning-Workflow]]
 - [[Security]]
 - [[Configuration]]
+- [Full automation guide](https://github.com/vinhnx/VTCode/blob/main/docs/guides/full-automation.md) · [Exec mode](https://github.com/vinhnx/VTCode/blob/main/docs/user-guide/exec-mode.md) · [Scheduled tasks](https://github.com/vinhnx/VTCode/blob/main/docs/user-guide/scheduled-tasks.md)

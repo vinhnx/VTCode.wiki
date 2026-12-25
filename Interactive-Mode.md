@@ -1,101 +1,96 @@
 # Interactive Mode
 
-The VT Code terminal UI is keyboard-first. Press `?` on an empty input line to open a quick shortcut overlay.
+The VT Code terminal UI combines keyboard-first navigation with quick input triggers and slash commands. Press `?` on an empty input line while running to open the in-app shortcut overlay. The authoritative shortcut list lives in the [Keyboard Shortcuts guide](https://github.com/vinhnx/VTCode/blob/main/docs/user-guide/keyboard-shortcuts.md).
 
-## General Controls
+## Composer and queue
 
-| Shortcut        | Description                                                    |
-| :-------------- | :------------------------------------------------------------- |
-| `Ctrl+C`        | Cancel the current generation or command (twice to exit)       |
-| `Ctrl+D`        | Exit interactive mode                                          |
-| `Ctrl+L`        | Clear the terminal screen, keep history                        |
-| `Ctrl+T`        | Toggle verbose tool output                                     |
-| `Alt+G`         | Toggle the TODO task panel                                     |
-| `Ctrl+O`        | Copy last agent response as markdown                           |
-| `Alt+O`         | Open/close fullscreen transcript review                        |
-| `Ctrl+R`        | Reverse-search command history                                 |
-| `Up/Down`       | Navigate command history                                       |
-| `Tab`           | Accept inline suggestion; cycle primary agents when idle       |
-| `Ctrl+Enter`    | Process now / steer the active turn                            |
-| `Shift+Tab` / `Alt+M` | Cycle primary agents                                    |
-| `Esc` + `Esc`   | Open the rewind picker for checkpoint restore / summarize      |
+| Keys | Idle | Active turn |
+| --- | --- | --- |
+| `Enter` | Submit draft | Steer the live turn; slash commands and attachments queue for their own turn |
+| `Tab` or `Ctrl+Enter` | Submit draft; on an empty draft processes the newest queued message | Queue draft; each queued draft dispatches in FIFO order |
+| `Tab` (first) | Accept a visible ghost suggestion | Same |
+| `Shift+Tab` | Cycle primary agents forward (`BackTab` cycles backward) | Mode switch is locked while a turn is active |
+| `Shift+Enter`, `Alt+Enter`, `Ctrl+J`, `\`+`Enter` | Insert newline | Same |
+| `Esc Esc` | Clear input, or on empty input open the rewind picker | Clear current logical line; on empty input open the rewind picker |
 
-## Input Prefixes
+- **Agent cycling** is `Shift+Tab` only. Plain `Tab` never cycles; it enqueues while busy.
+- Queued-input edit: `Alt+Up` pops the newest queued message back into the composer.
+- Busy `Enter` behavior can be set to queue instead of steer with `ui.busy_enter_behavior = "queue"`.
+- `/stop`, `/pause`, and `/resume` are handled immediately. `/pause` pauses at the next model, tool, or approval boundary; `/resume` resumes a paused run, or opens archived sessions when idle. `/stop` cancels the active run.
+- `Ctrl+P`/`Ctrl+N` always traverse history; `Up`/`Down` stay inside a multi-row draft.
 
-| Prefix | Action                                          |
-| :----- | :---------------------------------------------- |
-| `#`    | Pick and run a custom prompt                    |
-| `/`    | Issue a slash command                           |
-| `!`    | Bash mode — run a shell command directly        |
-| `@`    | Open the file picker / reference files          |
-| `@agent-<name>` | Insert a subagent mention               |
-| `Alt+P` | Inline prompt suggestion (ghost text, `Tab` accepts) |
+## Line editing and history
 
-## Multiline Input
+| Keys | Action |
+| --- | --- |
+| `Cmd+A`, `Cmd+Backspace`, `Ctrl+U`, `Ctrl+K` | Clear input / clear current line / delete to line end |
+| `Cmd+Left/Right`, `Ctrl+A`/`Ctrl+E`, `Home`/`End` | Line or buffer start/end |
+| `Ctrl+W`, `Alt+D`, `Alt+F`/`Alt+B` | Delete previous/next word, move by word |
+| `Ctrl+T` / `Alt+T` | Transpose characters / words (or toggle tool summaries) |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `Ctrl+G` | Open the external editor (composer draft, or the persisted plan from the approval overlay) |
+| `Ctrl+R` or `Ctrl+S` | Open the command history picker; `Ctrl+S` also cycles scope (`Everywhere` → `Project` → `Session`) |
+| `Ctrl+C` twice within 1s | Exit |
 
-- `\` + `Enter` — quick escape (works everywhere)
-- `Option+Enter` — macOS default
-- `Shift+Enter` — native in Ghostty, Kitty, WezTerm, iTerm2, Warp; run `/terminal-setup` in VS Code, Alacritty, or Zed
-- `Ctrl+J` — insert a line feed
+Multiline input also works via paste collapse: large multi-line pastes collapse to a one-line summary, click or paste again to expand, and `Shift+Ctrl+V` pastes raw content. Video files are sampled as frames with `ffmpeg`/`ffprobe` when read by a vision-capable model rather than uploaded directly.
 
-## Fullscreen Mode
+## Quick input triggers
 
-When running in alternate-screen mode, the transcript uses a fixed fullscreen layout (like `vim` or `less`).
+| Input | Action |
+| --- | --- |
+| `/` at start | Slash command (`/help` lists all) |
+| `#` at start | Custom prompts picker |
+| `!` at start | Bash mode (direct execution) |
+| `@` | Workspace file picker (`Alt+Enter` references a folder as `@dir/`) |
+| `@agent-<name>` | Delegate to a child agent (`@agent-<plugin>:<name>` for plugin agents) |
+| `Alt+P` | Toggle ghost suggestion; `Tab` accepts |
 
-- `PgUp` / `PgDn` — scroll half a page
-- `Ctrl+Home` — jump to oldest content
-- `Ctrl+End` — jump to newest, resume auto-follow
-- Mouse wheel scrolls when mouse capture is enabled (`ui.fullscreen.mouse_capture`)
+## Slash commands
 
-`Alt+O` opens the **transcript review surface** with search (`/`, `n`, `N`), paging (`Ctrl+U/D`, `Ctrl+B/F`), export to terminal scrollback (`[`), and opening in your editor (`v`).
+Slash commands are skill-backed (`cmd-status`, `cmd-review`, and so on) and the `/name` form remains the compatibility alias. Run `/help` or `/help <command>` for usage.
 
-Inside tmux, enable `set -g mouse on` for wheel scrolling. Avoid fullscreen mode in `tmux -CC` (iTerm2 control mode).
+- **Session**: `/clear [new]`, `/new`, `/compact [edit-prompt|reset-prompt]`, `/resume`, `/fork`, `/rewind [turn] [conversation|code|both]`, `/redo`, `/transcript [stats|clear|export]`, `/share [json|markdown|html]`, `/copy`, `/history`
+- **Status**: `/status`, `/splash`, `/doctor [--quick|--full|prompt-audit]`, `/explain`, `/stats`
+- **Configuration**: `/config [memory|permissions|model|ide|tasks|jobs|log|subprocess|notify|checkup|<path>|reset]`, `/model` (alias `/models`), `/theme <theme-id>`, `/mode [agent-name]`, `/permissions`, `/approvals [list|clear]`, `/statusline`, `/terminal-setup`
+- **Auth**: `/login [provider]`, `/logout [provider]`, `/auth [provider]`, `/refresh-oauth [provider]`, `/secret [list|status|add|delete|migrate|help]`
+- **Workflow**: `/plan [task]` and `/plan off`, `/goal [<objective>|status|edit|pause|resume|clear|budget ...]`, `/review [instructions | flags]`, `/fast [on|off]`, `/agent [list|threads|inspect|close|create|edit|delete]`, `/skills`, `/plugin`, `/mcp`, `/local`, `/webmcp`
+- **Updates and help**: `/update [check|install] [--force]`, `/docs`, `/feedback`, `/donate`, `/init [--force]`, `/desktop` (CLI → Desktop handoff, macOS), `/exit`
 
-## Slash Commands
+Notes:
 
-| Command | Description |
-| :------ | :---------- |
-| `/help`, `/slash-commands` | List available commands |
-| `/model` | Switch model or provider (auto-compacts on switch) |
-| `/theme <id>` | Switch the active theme |
-| `/agents` | Create/inspect/edit subagent definitions |
-| `/agent` | Inspect delegated child threads |
-| `/plan` | Start or continue the planning workflow |
-| `/compact` | Compact session history now |
-| `/fork` | Fork the archived session |
-| `/continue`, `/resume` | Resume archived sessions |
-| `/tasks` | Toggle the TODO panel |
-| `/jobs` | Manage background/PTY jobs |
-| `/pause`, `/resume`, `/stop` | Steer an active run |
-| `/local` | Manage local inference servers |
-| `/mcp` | Manage MCP connections |
-| `/skills` | Manage agent skills |
-| `/vim`, `/vim on/off` | Toggle Vim prompt editing for the session |
-| `/statusline` | Generate a custom status-line command |
-| `/secret add <provider>` | Store an API key in the OS keyring |
+- `/review` runs as a read-only agent turn and accepts free-form focus instructions or legacy flags (`--last-diff`, `--target <expr>`, `--file <path>`, `--style`). Instructions describe focus only and never become shell arguments.
+- `/goal` keeps working across turns toward a persistent objective. Automatic continuations are bounded by `agent.harness.continuation.goal_turns` (default 12; `0` disables) and pause on stalls (`goal_stall_turns`, default 3), blocked status, token budget, or user input.
+- `/fast` toggles native OpenAI ultrafast or Anthropic fast mode on eligible models; `/fast on` persists the selection.
+- `/explain` summarizes the latest task without a model call; add `--details`, `--scope session`, `--web`, or `--export html`.
+- `/local` manages Ollama, LM Studio, and llama.cpp server readiness. See [[Local-Models]].
+- Headless/desktop-service sessions degrade interactive modals to plain text so a turn never wedges on a missing picker.
 
-## Vim Mode
+## Transcript Review and fullscreen
 
-Set `ui.vim_mode = true` in `vtcode.toml` to enable Vim-style prompt editing. Supports `INSERT`/`NORMAL` modes with motions, change/delete/yank operators, text objects, `p/P`, `J`, and `.` repeat. No visual mode, macros, or multiple registers.
+`Ctrl+T` (or `Alt+O`) opens Transcript Review, where you can toggle rich/raw (`r`), search (`/`), scroll with `j`/`k` or paging keys, open the content in an editor (`v`), hand it to native scrollback (`[`), or close (`q`). Screen-reader mode always opens review in raw mode.
 
-## Background Bash
+Fullscreen alternate-screen mode adds `PgUp`/`PgDn` scrolling, `Ctrl+Home`/`Ctrl+End`, mouse-wheel scrolling, and a sticky prompt preview. `ui.alternate_screen` selects `"always"` or `"never"`; `agent.ui_surface = "alternate"` switches the inline surface.
 
-- Ask VT Code to run a command in the background, or press `Ctrl+B` mid-command to background it.
-- Background tasks return an ID and stream updates via `BashOutput`; they auto-cleanup at session end.
-- Great for build systems, package managers, test runners, and dev servers.
-- `!` prefix runs a command without agent interpretation and streams output into the chat.
+## Background commands and local agents
 
-## Active Run Steering
+- `Ctrl+B` hands an active foreground command to the background without killing it and returns a stable `session_id`. With no foreground command, it opens the Local Agents panel.
+- Background tasks are waited on, polled, written to, inspected, terminated, or closed with `write_stdin` session actions. A runtime retains at most three live background processes and never evicts one for a fourth.
+- `Alt+S` focuses the Local Agents inline view; `Down` on an empty composer opens it when local agents exist. `Ctrl+E` expands it to about 75% height. The input status line shows `Running N background task(s)...` while work is active.
+- Foreground `!` commands keep their status in the input area; `Esc` collapses verbose output without killing the job.
 
-While a turn is running:
+## Accessibility and display
 
-- `Ctrl+Enter` — steer the active turn with your current draft
-- `/pause` — pause at the next model/tool/approval boundary
-- `/stop` — cancel immediately
-- `Ctrl+B` — start/stop the configured default background subagent
+- `ui.reduce_motion_mode = true` or `VTCODE_REDUCE_MOTION=1` keeps progress labels visible while stopping shimmer and spinner animation. When unset, supported OS reduce-motion preferences are honored. Set `ui.reduce_motion_keep_progress_animation = true` to keep progress animation despite reduced motion.
+- `ui.high_contrast_mode = true` or `VTCODE_HIGH_CONTRAST=1` raises the effective contrast floor to WCAG AAA 7.0:1.
+- `ui.screen_reader_mode = true` or `VTCODE_SCREEN_READER=1` opens Transcript Review in raw mode and forces the inline surface.
+- Completed turns carry one wall-clock footer (`· 3:12 PM · 42s`); disable footers with `ui.show_message_timestamps = false`.
+- Rebindable actions such as `open_transcript_review`, `toggle_task_panel`, `scroll_page_up/down`, `interrupt`, and history/queue actions live under `ui.keybindings`. Composer editing keys (`Tab`, `Esc`, `Cmd+A`, arrows, readline) are intentionally fixed.
+
+The macOS desktop app ports the same surface with native adaptations (`Cmd+.` interrupts, `Cmd+Enter` queues, `?` opens Settings→Shortcuts). CLI `interrupt`, `open_model_picker`, and `edit_queue` rebindings import into the desktop Shortcuts page.
 
 ## Related
 
 - [[Getting-Started]]
 - [[Planning-Workflow]]
 - [[Configuration]]
+- [Keyboard shortcuts reference](https://github.com/vinhnx/VTCode/blob/main/docs/user-guide/keyboard-shortcuts.md) · [Command reference](https://github.com/vinhnx/VTCode/blob/main/docs/user-guide/commands.md) · [Interactive mode details](https://github.com/vinhnx/VTCode/blob/main/docs/user-guide/interactive-mode.md)

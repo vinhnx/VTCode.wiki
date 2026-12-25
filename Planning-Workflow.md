@@ -1,72 +1,77 @@
 # Planning Workflow
 
-The planning workflow lets you iterate with the agent on **what to build** before implementation starts. It is driven by the built-in `plan` primary agent and the `/plan` slash command.
+The planning workflow lets you research and agree on a plan before any code changes. It is driven by the built-in read-only `plan` primary agent and the `/plan` slash command. Planning is discussion-first: the agent investigates the repository, cites evidence, applies reasonable defaults, and asks only when a material choice remains.
 
-## Overview
+## Starting and exiting planning
 
-During planning, the agent can:
+- Pick the `plan` agent (`/plan`, the agent picker, `Shift+Tab` cycling, or `default_primary_agent = "plan"`), or run `/plan [task]`.
+- `/plan off` cancels an active planning workflow without implementing its draft and restores the previous execution agent (`build`/`auto`).
+- Execution agents may suggest entering planning via `start_planning` when a request is demanding or multi-phase. Under an interactive policy a confirmation prompt appears (`Enter Planning workflow` / `Continue without Planning workflow`); full-auto and skip-confirmations policies accept the suggestion directly.
+- Mode switches are locked while a turn is actively processing; `/plan` typed mid-turn is dropped with a notice.
 
-- read files and inspect project structure
-- search code with grep, structural search, and other read-only tools
-- analyze patterns and constraints before proposing changes
-- run explicitly safe inspection or validation commands when policy allows
+The `plan` agent has read-only access: file reads, search, web fetch/search, safe inspection/validation commands when policy allows, and `request_user_input`. The planning dispatch gate hard-blocks mutating tools and non-allow-listed shell commands before execution, so posting those tools in its catalog does not weaken plan safety. The `plan` agent is excluded from approved-plan execution routing.
 
-Shell commands in plan mode are validated against a read-only allow-list: `rg`, `ls`, `cat`, `grep`, `find`, `head`, `tail`, `fd`, `tree`, `stat`, `jq`, `git status|log|diff|show|blame`, `cargo check|test|clippy`, `npm|pnpm|yarn test`, `cd`-prefixed read-only chains, and `&&`/`|` compositions of read-only segments.
+## Intent phrases
 
-Rejected: file redirections (`>`), command substitution, `;` chaining, in-place edits (`sed -i`), and any mutating command (`rm`, `mv`, `cargo build`, `git push`).
+When a plan is ready for review:
 
-## Starting the Workflow
+- **Present/approve for implementation**: `implement`, `approve`, `lgtm`, `ship it`, `yes`, `continue`, `go`, `start`, or select **Execute** in the review gate.
+- **Stay in planning**: `stay in planning` or revise the `<proposed_plan>` block. This overrides any exit phrase.
+- **Cancel without implementation**: `no`, `cancel`, `abandon plan`, `/plan off`, or switch away from the `plan` agent.
 
-**Set `plan` as the default primary agent:**
+The agent cannot self-approve by editing the plan file and remaining in plan mode.
 
-```toml
-default_primary_agent = "plan"
-```
+## Plan draft and validation
 
-**Or use `/plan`** — starts or continues the planning workflow. It is a workflow command, not a session state selector.
+The planning agent emits exactly one `<proposed_plan>` block when ready. The runtime — not the agent — validates and persists the draft to `.vtcode/plans/<plan>.md`, then exposes approval controls.
 
-**Or accept an agent suggestion** — execution agents such as `build`, `auto`, and `duck` can propose entering planning via the `start_planning` tool when a request is demanding or ambiguous. A HITL prompt lets you decide before any edits begin.
+Canonical required sections (case-insensitive; optional sections are tolerated):
 
-## Typical Workflow
+- `Summary`
+- `Implementation Steps`
+- `Test Cases and Validation`
+- `Assumptions and Defaults`
 
-1. Select the `plan` primary agent or run `/plan`.
-2. Describe the goal and constraints.
-3. Iterate on repository facts, risks, and open decisions.
-4. Review the emitted `<proposed_plan>` block.
-5. Switch to a build-oriented primary agent (`build` or `auto`) when ready to implement.
+Short aliases `Steps`, `Validation`, and `Assumptions` are accepted. Optional sections include `Expected Outcomes` and `Dependencies and Prerequisites`. Each numbered implementation step must name a concrete file, symbol, behavior, or other target and include a non-empty `verify:`/`verification:` command or check.
 
-The agent outputs plans in `<proposed_plan>...</proposed_plan>` blocks. Plans should be decision-complete but sparse (under ~1500 tokens), prefer `file:symbol` references over prose, and include a `verify:` check per implementation step.
+Invalid candidates (missing sections, placeholders, unresolved open questions/decisions, missing verification) are rejected before persistence and cannot overwrite an existing valid draft. VT Code gives the model up to two repair requests; if still invalid, planning remains active with the validator reasons visible, then ends blocked and waits for revised input. Draft artifacts on disk are the single source of truth, not chat history.
 
-## The Review Gate
+## Approval gate
 
-After a plan is ready, an interactive confirmation popup presents a bounded synopsis and a decision gate:
+Approval is accepted only for a persisted, validated plan with a persisted `task_tracker` checklist distilled from the plan's numbered/checkbox steps. If the tracker cannot be created or persisted, the workflow stays in planning and no execution turn starts.
 
-- **Yes, implement this plan** — execute in the current context, preserving the session's confirmation policy.
-- **Yes, clear context and implement** — preserve the plan and task tracker, rebuild a fresh execution thread (recommended after long research sessions).
-- **No, stay in Plan mode** — return to planning and revise.
+The approval overlay offers:
 
-Intent phrases can replace the gate UI: type `implement`, `approve`, `lgtm`, `yes`/`go`/`start` to exit planning and present the plan; `stay in planning` to keep planning; `no`/`cancel`/`abandon plan` to cancel without implementation.
+- **Implement in current context** (targets `build`)
+- **Clear transient context and implement** in a fresh thread (targets `build`; preserves the plan and task tracker while resetting transcript and turn budgets)
+- **Stay in Plan mode**
 
-## Validated Approval
+`auto` is selected only by an explicit **Switch to Auto** choice or an explicitly configured full-auto policy. `build` and `auto` share the same tool catalog and runtime safety gates; the only intended difference is confirmation policy. An explicit Plan-mode request or `/plan` always requires separate plan approval, even with full-auto or command auto-approval enabled. Without an interactive approval surface, the plan waits for input.
 
-Approval is accepted only for a **persisted plan** that passes the artifact validator and has a persisted task tracker. Canonical sections are `Summary`, `Implementation Steps`, `Test Cases and Validation`, and `Assumptions and Defaults`. Every numbered step must name a concrete target and include a non-empty `verify:` check. Placeholder tokens and unresolved open questions block approval.
+On the TUI, the approval overlay shows a compact synopsis; the complete plan markdown is appended to the scrollable transcript and available from the plan file. On the desktop app, the approval panel offers **Show full plan** and **Open in inspector**, and **Edit plan** opens the configured external editor before re-showing approval. Approval schedules one implementation turn through the validated handoff sequence: validate plan, persist/verify tracker, resolve telemetry, leave planning, select destination, refresh permissions and tool catalogs, then enqueue the implementation turn.
 
-Approval also distills the plan's steps into the `task_tracker` checklist, which the implementation agent updates as work progresses.
+## Mid-execution replans
 
-## Clarification Interviews
+While executing an approved plan, the agent may emit a `<proposed_plan>` revision if the repository no longer matches the plan (for example, renamed paths or materially changed scope). The runtime validates and persists it as a new draft and publishes normal approval events. While the approved execution turn is in flight, the revision continues automatically without a second confirmation gate, up to two times in a row; further revisions go through ordinary approval routes. Changes that materially expand scope require review.
 
-When the planning agent reaches a material ambiguity, it asks through `request_user_input` — in an interactive session this opens an inline wizard with selectable options. Pressing `Esc`/`Ctrl+C` cancels the interview without submitting; the agent may ask again when the ambiguity still matters.
+## Clarification interviews
 
-## Budget Exhaustion
+When a material choice blocks planning, the agent calls `request_user_input`. The inline interview wizard presents selectable answers and resumes planning with the chosen answer. Questions stay pending until you answer; resumed sessions always wait for fresh input rather than self-driving.
 
-If the planning tool-loop limit is reached, the runloop stops research and asks for one compact, decision-ready plan from the evidence already gathered rather than ending with a loop-limit message.
+## Budgets and limits
 
-## Plan Persistence
+Planning and execution turns are bounded by wall-clock and tool-output budgets. Tool previews share a per-turn budget (~96 KiB in planning, ~64 KiB in execution; plan-mode inspections default to a smaller per-result preview) and exhausted reads become metadata stubs, scheduling a tool-free synthesis pass so the turn converges with the evidence already gathered. Verification commands, interviews, and plan-draft re-reads stay open after exhaustion.
 
-Drafts always live on disk under `.vtcode/plans/<plan>.md` — the single source of truth, not chat history. Invalid or partial inline plans are discarded for approval and cannot overwrite an existing valid draft.
+## Best practices
+
+1. Specify the goal, files, functions, constraints, and desired behavior.
+2. Ask the agent to record trade-offs and open decisions before implementation.
+3. Keep the planning agent read-only; switch to `build`, `auto`, or `review` when you are ready to implement.
+4. Review the plan file at `.vtcode/plans/<plan>.md` and the approval overlay before executing.
 
 ## Related
 
 - [[Full-Automation]]
 - [[Interactive-Mode]]
 - [[Configuration]]
+- [Planning workflow guide](https://github.com/vinhnx/VTCode/blob/main/docs/guides/planning-workflow.md) · [Command reference](https://github.com/vinhnx/VTCode/blob/main/docs/user-guide/commands.md)
