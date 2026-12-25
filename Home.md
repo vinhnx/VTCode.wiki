@@ -66,5 +66,6 @@ vtcode update                       # update the binary
 
 - [Repository](https://github.com/vinhnx/VTCode) · [Documentation](https://github.com/vinhnx/VTCode/tree/main/docs) · [Issues](https://github.com/vinhnx/VTCode/issues) · [Discussions](https://github.com/vinhnx/VTCode/discussions)
 - [Contributing guide](https://github.com/vinhnx/VTCode/blob/main/docs/CONTRIBUTING.md) · [Security policy](https://github.com/vinhnx/VTCode/security/policy)
-- [File an accessibility report](https://github.com/vinhnx/VTCode/issues/new?template=accessibility_report.yml)
+- [Report a bug](https://github.com/vinhnx/VTCode/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/vinhnx/VTCode/issues/new?template=feature_request.yml)
+- [Report an accessibility barrier](https://github.com/vinhnx/VTCode/issues/new?template=accessibility_report.yml) · [Open another issue](https://github.com/vinhnx/VTCode/issues/new?template=general_issue.yml)
 - [GitHub Sponsors](https://github.com/sponsors/vinhnx)

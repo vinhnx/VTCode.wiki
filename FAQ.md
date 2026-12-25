@@ -146,7 +146,8 @@ Usually the server is stopped, the model is not loaded, or the context window is
 
 ## Getting help
 
-- Open an [issue](https://github.com/vinhnx/VTCode/issues) to report bugs or request features (use the security advisory link for vulnerabilities, not a public issue)
+- [Report a bug](https://github.com/vinhnx/VTCode/issues/new?template=bug_report.yml), [request a feature](https://github.com/vinhnx/VTCode/issues/new?template=feature_request.yml), [report an accessibility barrier](https://github.com/vinhnx/VTCode/issues/new?template=accessibility_report.yml), or [open another issue](https://github.com/vinhnx/VTCode/issues/new?template=general_issue.yml)
+- Report vulnerabilities privately through [GitHub Security Advisories](https://github.com/vinhnx/VTCode/security/advisories/new), not a public issue
 - Use [GitHub Discussions](https://github.com/vinhnx/VTCode/discussions) for questions and community support
 - Read the [documentation](https://github.com/vinhnx/VTCode/tree/main/docs)
 
